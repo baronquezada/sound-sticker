@@ -1,0 +1,128 @@
+# ======================
+# Dependencies
+# ======================
+
+node_modules/
+**/node_modules/
+
+# ======================
+# Environment
+# ======================
+
+.env
+.env.*
+!.env.example
+
+# ======================
+# Backend - WhatsApp
+# ======================
+
+backend/sesion_whatsapp/
+backend/auth_info/
+backend/baileys_auth/
+
+# ======================
+# Backend - Uploads
+# ======================
+
+backend/uploads/
+backend/temp-videos/
+
+# ======================
+# Audio / Video temporales
+# ======================
+
+*.mp4
+*.ogg
+*.webp
+*.wav
+*.mov
+
+# Debug
+audio.bin
+audioMessage.json
+
+# ======================
+# Frontend Build
+# ======================
+
+frontend/dist/
+frontend/build/
+frontend/.vite/
+
+# ======================
+# Logs
+# ======================
+
+logs/
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ======================
+# Coverage
+# ======================
+
+coverage/
+.nyc_output/
+
+# ======================
+# Cache
+# ======================
+
+.cache/
+.parcel-cache/
+.vite/
+.eslintcache
+
+# ======================
+# IDE
+# ======================
+
+.vscode/
+.idea/
+
+# ======================
+# macOS
+# ======================
+
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ======================
+# Windows
+# ======================
+
+Thumbs.db
+Desktop.ini
+
+# ======================
+# Runtime
+# ======================
+
+*.pid
+*.seed
+*.pid.lock
+
+# ======================
+# Certificates
+# ======================
+
+*.pem
+*.key
+*.crt
+
+# ======================
+# PM2
+# ======================
+
+.pm2/
+
+# ======================
+# Docker
+# ======================
+
+.docker/
+docker-data/
