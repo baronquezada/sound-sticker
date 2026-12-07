@@ -16,12 +16,20 @@ import { promisify } from 'util';
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
+import QRCode from 'qrcode';
+import qrcode from 'qrcode-terminal';
+import { DisconnectReason } from '@whiskeysockets/baileys';
 
 const execFileAsync = promisify(execFile);
 ffmpeg.setFfmpegPath(ffmpegPath);
 
 const app = express();
 const queue = new PQueue({ concurrency: 2 });
+
+let ultimoQR = null;
+let iniciando = false;
+let sock;
+let isConnected = false;
 
 app.use(cors());
 app.use(express.json());
@@ -37,34 +45,105 @@ app.use(
   })
 );
 
-let sock;
-let isConnected = false;
-
 async function iniciarWhatsApp() {
-  const { state, saveCreds } = await useMultiFileAuthState('sesion_whatsapp');
-  sock = makeWASocket({
-    auth: state,
-    logger: pino({ level: 'silent' }),
-    printQRInTerminal: true,
-  });
 
-  sock.ev.on('creds.update', saveCreds);
+  if (iniciando) {
+    console.log('⚠️ Ya hay una conexión en proceso');
+    return;
+  }
 
-  sock.ev.on('connection.update', ({ connection }) => {
-    if (connection === 'open') {
-      isConnected = true;
-      console.log('✅ WhatsApp conectado y listo.');
-    } else if (connection === 'close') {
-      isConnected = false;
-      iniciarWhatsApp();
-    }
-  });
+  iniciando = true;
 
-  sock.ev.on('messages.update', (updates) => {
-    for (const { key, update } of updates) {
-      console.log('📩 ACK de WhatsApp:', { id: key.id, destino: key.remoteJid, status: update.status });
-    }
-  });
+  try {
+
+    const { state, saveCreds } =
+      await useMultiFileAuthState(
+        'sesion_whatsapp'
+      );
+
+    sock = makeWASocket({
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      printQRInTerminal: true,
+    });
+
+    sock.ev.on(
+      'creds.update',
+      saveCreds
+    );
+
+    sock.ev.on(
+      'connection.update',
+      (update) => {
+
+        console.log(
+          'CONNECTION UPDATE:',
+          update
+        );
+
+        const {
+          connection,
+          qr,
+          lastDisconnect
+        } = update;
+
+        if (qr) {
+          console.log(JSON.stringify(qr));
+          console.log('📱 QR RECIBIDO', qr.substring(0, 50));
+
+          ultimoQR = qr;
+
+          console.log('ultimoQR guardado',ultimoQR);
+
+          // qrcode.generate(
+          //   qr,
+          //   { small: true }
+          // );
+        }
+
+        if (connection === 'open') {
+
+          isConnected = true;
+          ultimoQR = null;
+
+          console.log('✅ WhatsApp conectado');
+
+          console.log(sock.user);
+        }
+
+        if (connection === 'close') {
+
+          isConnected = false;
+
+          console.log('❌ WhatsApp desconectado');
+
+          const code =
+            lastDisconnect?.error?.output?.statusCode;
+
+          console.log(
+            'Código:',
+            code
+          );
+
+          setTimeout(async () => {
+
+            console.log(
+              '🔄 Intentando reconectar...'
+            );
+
+            await iniciarWhatsApp();
+
+          }, 3000);
+        }
+      }
+    );
+
+  } finally {
+
+    iniciando = false;
+
+  }
+
 }
 
 // Utilidades Protobuf
@@ -131,6 +210,149 @@ const convertirOggRecortado = (input, output, { startTime, duration }) =>
       .on('error', rej);
   });
 
+  /* Get de QR */
+  app.get('/whatsapp', async (req, res) => {
+    console.log(
+    'QR disponible:',
+    !!ultimoQR
+  );
+
+  let qrHtml = '<p>No hay QR disponible</p>';
+
+  if (ultimoQR) {
+    console.log(
+      'Longitud QR:',
+      ultimoQR?.length
+    );
+
+    const qrImage = await QRCode.toDataURL(ultimoQR);
+
+    qrHtml = `
+      <img
+        src="${qrImage}"
+        style="width:300px"
+      />
+    `;
+  }
+
+  res.send(`
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <title>WhatsApp Admin</title>
+      <meta http-equiv="refresh" content="5">
+      <style>
+        body{
+          font-family:Arial;
+          max-width:600px;
+          margin:40px auto;
+          text-align:center;
+        }
+
+        .ok{
+          color:green;
+          font-weight:bold;
+        }
+
+        .bad{
+          color:red;
+          font-weight:bold;
+        }
+
+        button{
+          padding:12px 20px;
+          margin:10px;
+          cursor:pointer;
+        }
+      </style>
+    </head>
+
+    <body>
+
+      <h1>WhatsApp Session</h1>
+
+      <h2 class="${isConnected ? 'ok' : 'bad'}">
+        ${isConnected ? '✅ Conectado' : '❌ Desconectado'}
+      </h2>
+
+      ${qrHtml}
+
+      <br/>
+
+      <form method="GET" action="/whatsapp/reset">
+        <button>
+          Reiniciar conexión
+        </button>
+      </form>
+
+      <form method="GET" action="/whatsapp/logout">
+        <button style="background:red;color:white;">
+          Eliminar sesión
+        </button>
+      </form>
+
+      <p>
+        QR guardado: ${ultimoQR ? 'SI' : 'NO'}
+      </p>
+
+    </body>
+    </html>
+  `);
+});
+
+app.get('/whatsapp/reset', async (req, res) => {
+
+  console.log('🔄 Reiniciando');
+
+  if (sock) {
+    try {
+      sock.end?.();
+    } catch {}
+  }
+
+  ultimoQR = null;
+  isConnected = false;
+
+  await iniciarWhatsApp();
+
+  res.redirect('/whatsapp');
+
+});
+
+app.get('/whatsapp/logout', async (req, res) => {
+
+  try {
+
+    if (sock) {
+      try {
+        await sock.logout();
+      } catch {}
+    }
+
+    const sessionPath =
+      path.resolve('sesion_whatsapp');
+
+    fs.rmSync(sessionPath, {
+      recursive: true,
+      force: true
+    });
+
+    ultimoQR = null;
+    isConnected = false;
+
+    await iniciarWhatsApp();
+
+    setTimeout(() => {
+      res.redirect('/whatsapp');
+    }, 3000);
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).send(err.message);
+  }
+
+});
+
 // 1. Descargar vista previa de TikTok
 app.post('/api/tiktok/preview', async (req, res) => {
   const { url } = req.body;
@@ -162,8 +384,19 @@ app.post('/api/tiktok/preview', async (req, res) => {
 
 // 2. Generar y enviar Sound Sticker
 app.post('/api/sound-sticker', async (req, res) => {
+    console.log('isConnected:', isConnected);
+  console.log('sock.user:', sock?.user);
+
   if (!isConnected) {
-    return res.status(503).json({ error: 'WhatsApp desconectado. Escanea el QR.' });
+    return res.status(503).json({
+      error: 'isConnected=false'
+    });
+  }
+
+  if (!sock?.user) {
+    return res.status(503).json({
+      error: 'WhatsApp no está autenticado'
+    });
   }
 
   const { numero, videoId, startTime = 0, frameTime = 0, duration = 5, crop, modo = 'animado' } = req.body;
@@ -285,6 +518,11 @@ app.post('/api/sound-sticker', async (req, res) => {
         return originalEncode.call(this, msg, writer);
       };
 
+      if (!sock?.user) {
+        throw new Error('Socket no autenticado');
+      }
+
+      console.log('Estado conexión antes del envío:',isConnected, sock?.user?.id);
       try {
         await sock.relayMessage(jid, { _soundStickerPayload: wrapper134 }, { messageId: id });
       } finally {

@@ -20,6 +20,7 @@
     "multer": "^2.5.0",
     "p-queue": "^10.0.0",
     "pino": "^10.4.0",
+    "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0"
   }
 }
